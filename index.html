@@ -273,7 +273,6 @@
           <button class="chip" id="btnCopy">⧉ Copiar</button>
           <button class="chip" id="btnTxt">⬇︎ Descargar .txt</button>
           <button class="chip" id="btnPdf">🖨 Guardar PDF</button>
-          <button class="chip" id="btnClear">🗑 Vaciar</button>
         </div>
       </div>
     </div>
@@ -291,21 +290,10 @@
   </main>
 
   <footer class="controls">
-    <div class="speaker-row">
-      <span class="lbl">Habla</span>
-      <div class="spk-toggle">
-        <button class="spk-btn active" data-spk="a" aria-pressed="true">
-          🗣 <span class="name" contenteditable="true" spellcheck="false" data-spk="a">Persona 1</span>
-        </button>
-        <button class="spk-btn" data-spk="b" aria-pressed="false">
-          👤 <span class="name" contenteditable="true" spellcheck="false" data-spk="b">Yo</span>
-        </button>
-      </div>
-    </div>
     <div class="main-btns">
       <button class="btn primary" id="btnStart">▶ Iniciar</button>
       <button class="btn" id="btnPause" disabled>⏸ Pausar</button>
-      <button class="btn" id="btnStop" disabled>⏹ Finalizar</button>
+      <button class="btn" id="btnClear">🗑 Vaciar</button>
     </div>
   </footer>
 
@@ -326,17 +314,15 @@
       flash=document.getElementById("flash"), langSelect=document.getElementById("langSelect"),
       sizeSlider=document.getElementById("sizeSlider"),
       btnStart=document.getElementById("btnStart"), btnPause=document.getElementById("btnPause"),
-      btnStop=document.getElementById("btnStop");
+      btnClear=document.getElementById("btnClear");
 
   /* -------- Estado -------- */
   var desired="idle";            // idle | listening | paused | stopped  (lo que el usuario quiere)
   var recognizing=false;         // si el motor está activo ahora mismo
-  var activeSpeaker="a";
-  var messages=[];               // {id,spk,text,ts}
+  var messages=[];               // {id,text,ts}
   var pendingText="";            // texto interino aún no confirmado
-  var lastTurnEl=null, lastTurnSpk=null, lastFinalTs=0;
+  var lastTurnEl=null, lastFinalTs=0;
   var silenceTimer=null, autoscroll=true, startedOnce=false;
-  var names={ a:store.get("htx_name_a","Persona 1"), b:store.get("htx_name_b","Yo") };
 
   /* ===================== RECONOCIMIENTO DE VOZ ===================== */
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -388,16 +374,15 @@
     if(!text) return;
     hideEmpty();
     var now=Date.now();
-    // Une frases seguidas del mismo hablante en un mismo turno (lectura más natural)
-    if(lastTurnEl && lastTurnSpk===activeSpeaker && (now-lastFinalTs)<9000){
+    // Une frases que llegan pegadas en un mismo turno (lectura más natural)
+    if(lastTurnEl && (now-lastFinalTs)<9000){
       var prev=messages[messages.length-1];
       prev.text=(prev.text+" "+text).replace(/\s+/g," ");
       lastTurnEl.querySelector(".turn-body").textContent=prev.text;
     }else{
-      var msg={id:now+"-"+Math.random().toString(36).slice(2,6),spk:activeSpeaker,text:text,ts:now};
+      var msg={id:now+"-"+Math.random().toString(36).slice(2,6),text:text,ts:now};
       messages.push(msg);
       lastTurnEl=renderTurn(msg);
-      lastTurnSpk=activeSpeaker;
     }
     lastFinalTs=now;
     pendingText=""; renderPending();
@@ -420,10 +405,8 @@
   /* ===================== RENDER ===================== */
   function renderTurn(msg){
     var el=document.createElement("div");
-    el.className="turn spk-"+msg.spk;
-    el.innerHTML='<div class="turn-head"><span class="ic">'+(msg.spk==="a"?"🗣":"👤")+
-      '</span><span class="who"></span></div><div class="turn-body"></div>';
-    el.querySelector(".who").textContent=names[msg.spk];
+    el.className="turn";
+    el.innerHTML='<div class="turn-body"></div>';
     el.querySelector(".turn-body").textContent=msg.text;
     transcript.insertBefore(el,liveHint);
     return el;
@@ -435,14 +418,10 @@
     hideEmpty();
     if(!el){
       el=document.createElement("div");
-      el.id="pending"; el.className="turn pending spk-"+activeSpeaker;
-      el.innerHTML='<div class="turn-head"><span class="ic">'+(activeSpeaker==="a"?"🗣":"👤")+
-        '</span><span class="who"></span></div><div class="turn-body"></div>';
+      el.id="pending"; el.className="turn pending";
+      el.innerHTML='<div class="turn-body"></div>';
       transcript.insertBefore(el,liveHint);
     }
-    el.className="turn pending spk-"+activeSpeaker;
-    el.querySelector(".who").textContent=names[activeSpeaker];
-    el.querySelector(".turn-head .ic").textContent=activeSpeaker==="a"?"🗣":"👤";
     el.querySelector(".turn-body").textContent=pendingText;
     scrollDown();
   }
@@ -466,7 +445,6 @@
     statusText.textContent = s==="listening"?"En vivo": s==="paused"?"En pausa":"Listo";
     btnStart.disabled = (s==="listening");
     btnPause.disabled = (s==="idle");
-    btnStop.disabled  = (s==="idle");
     btnPause.innerHTML = (s==="paused") ? "▶ Continuar" : "⏸ Pausar";
     btnStart.classList.toggle("live", s==="listening");
     if(s!=="listening") hideHint();
@@ -494,7 +472,7 @@
     desired="stopped"; setState("idle");
     try{ recognition && recognition.stop(); }catch(e){}
     pendingText=""; renderPending();
-    lastTurnEl=null; lastTurnSpk=null;
+    lastTurnEl=null;
   }
 
   /* Alerta al detectar el inicio de una conversación */
@@ -502,34 +480,6 @@
     flash.classList.remove("go"); void flash.offsetWidth; flash.classList.add("go");
     if(navigator.vibrate) navigator.vibrate([40,60,40]);
   }
-
-  /* ===================== HABLANTE ACTIVO ===================== */
-  document.querySelectorAll(".spk-btn").forEach(function(btn){
-    btn.addEventListener("click",function(e){
-      if(e.target.classList.contains("name")) return;   // no cambiar al editar el nombre
-      setSpeaker(btn.getAttribute("data-spk"));
-    });
-  });
-  function setSpeaker(spk){
-    activeSpeaker=spk;
-    document.querySelectorAll(".spk-btn").forEach(function(b){
-      var on=b.getAttribute("data-spk")===spk;
-      b.classList.toggle("active",on); b.setAttribute("aria-pressed",on?"true":"false");
-    });
-    renderPending();
-  }
-  // Nombres editables
-  document.querySelectorAll(".name").forEach(function(sp){
-    var spk=sp.getAttribute("data-spk");
-    sp.textContent=names[spk];
-    sp.addEventListener("keydown",function(ev){ if(ev.key==="Enter"){ ev.preventDefault(); sp.blur(); } });
-    sp.addEventListener("blur",function(){
-      var v=sp.textContent.trim()||(spk==="a"?"Persona 1":"Yo");
-      sp.textContent=v; names[spk]=v; store.set("htx_name_"+spk,v);
-      // refresca nombres ya escritos
-      document.querySelectorAll(".turn.spk-"+spk+" .who").forEach(function(w){ w.textContent=v; });
-    });
-  });
 
   /* ===================== AJUSTES DE TEXTO Y TEMA ===================== */
   function applySize(px){
@@ -573,7 +523,7 @@
   function asText(){
     if(!messages.length) return "";
     var lines=["HearText — "+new Date().toLocaleString(),""];
-    messages.forEach(function(m){ lines.push(names[m.spk]+": "+m.text); });
+    messages.forEach(function(m){ lines.push(m.text); });
     return lines.join("\n");
   }
   document.getElementById("btnCopy").addEventListener("click",function(){
@@ -597,13 +547,17 @@
     if(!messages.length) return toast("No hay nada que guardar todavía.");
     window.print();
   });
-  document.getElementById("btnClear").addEventListener("click",function(){
-    if(!messages.length){ closeSettings(); return; }
-    if(confirm("¿Vaciar la conversación actual? Esto no se puede deshacer.")){
-      messages=[]; pendingText=""; lastTurnEl=null; lastTurnSpk=null;
-      document.querySelectorAll(".turn").forEach(function(n){ n.remove(); });
-      if(empty) empty.style.display=""; saveSession(); closeSettings();
-    }
+  btnClear.addEventListener("click",function(){
+    // Sin nada que hacer: ni conversación ni escucha activa
+    if(!messages.length && desired!=="listening" && desired!=="paused"){ return; }
+    // Solo confirma si hay conversación que se perdería
+    if(messages.length && !confirm("¿Vaciar la conversación actual? Esto no se puede deshacer.")){ return; }
+    stop();                                   // detiene la escucha y limpia el pendiente
+    messages=[]; lastTurnEl=null;
+    document.querySelectorAll(".turn").forEach(function(n){ n.remove(); });
+    if(empty) empty.style.display="";
+    saveSession();
+    closeSettings();
   });
 
   /* ===================== PERSISTENCIA DE SESIÓN (ante recargas) ===================== */
@@ -613,7 +567,7 @@
       var raw=store.get("htx_session",""); if(!raw) return;
       var arr=JSON.parse(raw); if(!Array.isArray(arr)||!arr.length) return;
       messages=arr; hideEmpty();
-      arr.forEach(function(m){ lastTurnEl=renderTurn(m); lastTurnSpk=m.spk; });
+      arr.forEach(function(m){ lastTurnEl=renderTurn(m); });
       scrollDown();
     }catch(e){}
   }
@@ -639,7 +593,6 @@
 
   btnStart.addEventListener("click",start);
   btnPause.addEventListener("click",pause);
-  btnStop.addEventListener("click",stop);
 
   /* ===================== INICIALIZACIÓN ===================== */
   applyTheme(store.get("htx_theme","dark"));
